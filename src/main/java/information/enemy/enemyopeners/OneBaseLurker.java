@@ -134,4 +134,11 @@ public class OneBaseLurker extends EnemyStrategy {
     public HashSet<UnitType> removeBuildings() {
         return new HashSet<>();
     }
+
+    @Override
+    public HashMap<UnitType, Integer> supplyDelays() {
+        HashMap<UnitType, Integer> supplyDelays = new HashMap<>();
+        supplyDelays.put(UnitType.Terran_Command_Center, 5);
+        return supplyDelays;
+    }
 }

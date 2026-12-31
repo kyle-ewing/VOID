@@ -66,6 +66,7 @@ public class GameState {
     private boolean hasPivoted = false;
     private boolean hasTransitioned = false;
     private boolean beingSieged = false;
+    private boolean enemyBasesGuarded = false;
 
     private HashSet<CombatUnits> combatUnits = new HashSet<>();
     private HashSet<Unit> productionBuildings = new HashSet<>();
@@ -80,6 +81,7 @@ public class GameState {
     private HashSet<BuildTransition> buildTransition = new HashSet<>();
     private HashSet<UnitType> liftableBuildings = new HashSet<>();
     private HashSet<UnitType> removeBuildings = new HashSet<>();
+    private HashSet<UnitType> pivotRetainedBuildings = new HashSet<>();
     private HashMap<UnitType, Integer> unitTypeCount = new HashMap<>();
     private HashMap<UnitType, Integer> openerMoveOutCondition = new HashMap<>();
 
@@ -230,6 +232,7 @@ public class GameState {
         }
 
         HashSet<UnitType> cancelableBuildings = selectedPivot.getCancelableBuildings();
+        cancelableBuildings.removeAll(pivotRetainedBuildings);
         for (PlannedItem pi : productionQueue) {
             if (!cancelableBuildings.contains(pi.getUnitType())) {
                 continue;
@@ -405,6 +408,10 @@ public class GameState {
     }
 
     public boolean moveOutConditionsMet() {
+        if (enemyBasesGuarded) {
+            return false;
+        }
+
         for (UnitType unitType : openerMoveOutCondition.keySet()) {
             int requiredCount = openerMoveOutCondition.get(unitType);
 
@@ -449,7 +456,7 @@ public class GameState {
 
     private void amendMoveOutCondition() {
         if (enemyOpener != null) {
-            HashMap<UnitType, Integer> enemyMoveOutCondition = enemyOpener.getMoveOutCondition(startingOpener.buildType(), time, knownEnemyUnits);
+            HashMap<UnitType, Integer> enemyMoveOutCondition = enemyOpener.getMoveOutCondition(getCurrentBuildType(), time, knownEnemyUnits);
 
             if (enemyMoveOutCondition.isEmpty()) {
                 if (selectedPivot != null) {
@@ -625,6 +632,10 @@ public class GameState {
 
     public void setEnemyOpener(EnemyStrategy enemyOpener) {
         this.enemyOpener = enemyOpener;
+
+        if (enemyOpener != null) {
+            pivotRetainedBuildings.addAll(enemyOpener.pivotRetainedBuildings());
+        }
     }
 
     public EnemyStrategy getEnemyOpener() {
@@ -701,6 +712,14 @@ public class GameState {
 
     public void setBeingSieged(boolean beingSieged) {
         this.beingSieged = beingSieged;
+    }
+
+    public boolean isEnemyBasesGuarded() {
+        return enemyBasesGuarded;
+    }
+
+    public void setEnemyBasesGuarded(boolean enemyBasesGuarded) {
+        this.enemyBasesGuarded = enemyBasesGuarded;
     }
 
     public EnemyArmyCompManager getArmyCompositionManager() {

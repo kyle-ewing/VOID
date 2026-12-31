@@ -65,4 +65,11 @@ public class HatchFirst extends EnemyStrategy {
     public HashSet<UnitType> removeBuildings() {
         return new HashSet<>();
     }
+
+    @Override
+    public HashSet<UnitType> pivotRetainedBuildings() {
+        HashSet<UnitType> retainedBuildings = new HashSet<>();
+        retainedBuildings.add(UnitType.Terran_Factory);
+        return retainedBuildings;
+    }
 }

@@ -20,6 +20,7 @@ import information.enemy.EnemyUnits;
 import information.enemy.enemyopeners.EnemyStrategy;
 import information.enemy.enemyopeners.EnemyStrategyName;
 import information.enemy.enemytechunits.EnemyTechUnits;
+import macro.buildorders.BuildType;
 import macro.buildpivots.BuildPivot;
 import map.PathFinding;
 import map.bwemwrappers.Area;
@@ -63,12 +64,15 @@ public class UnitManager {
     private int rallyClock = 0;
     private int lastScanFrame = -1;
     private Unit bunker = null;
+    private Unit secondBunker = null;
     private boolean beingAllInned = false;
     private boolean defendedEnemyOpener = false;
     private boolean pivotRushCompleted = false;
     private boolean rushUnloadActive = false;
     private Unit naturalBaseCC = null;
     private boolean naturalRallySieged = false;
+    private int raidLaunchFrame = -1;
+    private boolean raidRecalled = false;
 
     public UnitManager(EnemyInformation enemyInformation, GameState gameState, MapInfo mapInfo, Game game, Scouting scouting) {
         this.enemyInformation = enemyInformation;
@@ -120,6 +124,9 @@ public class UnitManager {
         flyNaturalBaseCC();
         endNaturalDepotPush();
         pivotRushRecall();
+        recallBrokenAttack();
+        recallAbortedRaid();
+        latchRaidLaunch();
         refreshSiegedNaturalRally();
         Unit rushBunker = findRushBunker();
 
@@ -152,11 +159,12 @@ public class UnitManager {
 
             switch (combatUnit.getUnitType()) {
                 case Terran_Marine:
+                case Terran_Firebat:
                     if (bunker != null && combatUnit.isInBunker() && gameState.isEnemyInBase() && !enemyWithinBunkerDefenseRange() && !onlyScoutInBase()) {
                         unLoadBunker(combatUnit);
                     }
 
-                    if (bunker != null && bunker.exists() && bunker.getSpaceRemaining() > 0 && !combatUnit.isInBunker() && gameState.isEnemyInBase() && onlyScoutInBase() && combatUnit.getUnitStatus() != UnitStatus.LOAD
+                    if (bunker != null && bunker.exists() && (bunker.getSpaceRemaining() > 0 || secondBunkerHasSpace()) && !combatUnit.isInBunker() && gameState.isEnemyInBase() && onlyScoutInBase() && combatUnit.getUnitStatus() != UnitStatus.LOAD
                             && !gameState.moveOutConditionsMet()
                             && (mapInfo.getBaseTiles().contains(bunker.getTilePosition()) || mapInfo.getNaturalTiles().contains(bunker.getTilePosition()))) {
                         combatUnit.setUnitStatus(UnitStatus.LOAD);
@@ -214,7 +222,7 @@ public class UnitManager {
                 }
             }
 
-            if (gameState.moveOutConditionsMet()) {
+            if (gameState.moveOutConditionsMet() && !holdAfterRaidLaunch()) {
                 if (unitStatus == UnitStatus.RALLY || unitStatus == UnitStatus.SIEGEDEF || unitStatus == UnitStatus.POKE) {
                     if (combatUnit instanceof SiegeTank) {
                         if (((SiegeTank) combatUnit).isSieged() && !visibleTargetInSiegeRange(combatUnit)) {
@@ -232,7 +240,7 @@ public class UnitManager {
                     unLoadBunker(combatUnit);
                 }
             }
-            else {
+            else if (!gameState.moveOutConditionsMet()) {
                 if (canSallyOut()) {
                     if (unitStatus == UnitStatus.RALLY || unitStatus == UnitStatus.SIEGEDEF) {
                         combatUnit.setUnitStatus(UnitStatus.SALLYOUT);
@@ -276,6 +284,11 @@ public class UnitManager {
                             combatUnit.setUnitStatus(UnitStatus.DEFEND);
                             break;
                         }
+                    }
+
+                    if (gameState.isEnemyBasesGuarded()) {
+                        combatUnit.setUnitStatus(UnitStatus.RALLY);
+                        break;
                     }
 
                     if (bypassToEnemyMain(combatUnit)) {
@@ -479,6 +492,13 @@ public class UnitManager {
                     combatUnit.hunting();
                     break;
                 case AVOID:
+                    if (combatUnit.getUnitType() == UnitType.Terran_Marine
+                            && !combatUnit.hasTankSupport()
+                            && typeOfThreat(combatUnit) != UnitType.Zerg_Lurker) {
+                        combatUnit.setUnitStatus(UnitStatus.ATTACK);
+                        break;
+                    }
+
                     combatUnit.avoid();
                     avoidThreat(combatUnit);
                     break;
@@ -729,6 +749,53 @@ public class UnitManager {
         pivotRushCompleted = true;
     }
 
+    private void recallBrokenAttack() {
+        if (gameState.moveOutConditionsMet()) {
+            return;
+        }
+
+        BuildPivot pivot = gameState.getSelectedPivot();
+
+        if (pivot == null || pivot.buildType() != BuildType.BIO) {
+            return;
+        }
+
+        HashMap<UnitType, Integer> moveOutCondition = gameState.getOpenerMoveOutCondition();
+
+        if (moveOutCondition == null) {
+            return;
+        }
+
+        int requiredInfantry = moveOutCondition.getOrDefault(UnitType.Terran_Marine, 0);
+        int attackingInfantry = 0;
+
+        for (CombatUnits combatUnit : combatUnits) {
+            if (combatUnit.getUnitStatus() != UnitStatus.ATTACK) {
+                continue;
+            }
+
+            if (combatUnit.getUnitType() == UnitType.Terran_Marine || combatUnit.getUnitType() == UnitType.Terran_Firebat) {
+                attackingInfantry++;
+            }
+        }
+
+        if (attackingInfantry * 2 >= requiredInfantry) {
+            return;
+        }
+
+        for (CombatUnits combatUnit : combatUnits) {
+            if (combatUnit.getUnitStatus() != UnitStatus.ATTACK) {
+                continue;
+            }
+
+            if (combatUnit instanceof SiegeTank && ((SiegeTank) combatUnit).isSieged()) {
+                continue;
+            }
+
+            combatUnit.setUnitStatus(UnitStatus.RALLY);
+        }
+    }
+
     private void queueNaturalBunker() {
         TilePosition naturalBunkerTile = gameState.getBuildTiles().getNaturalChokeBunker();
         if (naturalBunkerTile == null || mapInfo.hasBunkerInNatural()) {
@@ -751,7 +818,12 @@ public class UnitManager {
             return;
         }
 
-        if (!combatUnit.getUnit().isLoaded() && !combatUnit.getUnit().load(bunker)) {
+        Unit targetBunker = bunker;
+        if (bunker.getSpaceRemaining() <= 0 && secondBunkerHasSpace()) {
+            targetBunker = secondBunker;
+        }
+
+        if (!combatUnit.getUnit().isLoaded() && !combatUnit.getUnit().load(targetBunker)) {
             if (combatUnit.isInBunker()) {
                 bunkerLoad--;
             }
@@ -770,6 +842,9 @@ public class UnitManager {
     private void unLoadBunker(CombatUnits combatUnit) {
         if (bunker != null) {
             bunker.unloadAll();
+        }
+        if (secondBunker != null) {
+            secondBunker.unloadAll();
         }
         bunkerLoad = 0;
         combatUnit.setInBunker(false);
@@ -790,6 +865,10 @@ public class UnitManager {
         else {
             combatUnit.setUnitStatus(UnitStatus.RALLY);
         }
+    }
+
+    private boolean secondBunkerHasSpace() {
+        return secondBunker != null && secondBunker.exists() && secondBunker.getSpaceRemaining() > 0;
     }
 
     private void bunkerStatus(CombatUnits combatUnit) {
@@ -820,7 +899,12 @@ public class UnitManager {
             }
         }
 
-        if (bunkerLoad >= 4 ) {
+        int bunkerCapacity = 4;
+        if (secondBunker != null && secondBunker.exists()) {
+            bunkerCapacity = 8;
+        }
+
+        if (bunkerLoad >= bunkerCapacity) {
             return;
         }
 
@@ -1432,6 +1516,57 @@ public class UnitManager {
         return mainCandidates;
     }
 
+    private boolean holdAfterRaidLaunch() {
+        if (!bypassActive() || raidLaunchFrame < 0) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void latchRaidLaunch() {
+        if (raidLaunchFrame >= 0 || !bypassActive() || !gameState.moveOutConditionsMet()) {
+            return;
+        }
+
+        for (CombatUnits combatUnit : combatUnits) {
+            if (combatUnit.getUnitStatus() != UnitStatus.ATTACK) {
+                continue;
+            }
+
+            if (combatUnit.getUnitType() == UnitType.Terran_Marine || combatUnit.getUnitType() == UnitType.Terran_Firebat) {
+                raidLaunchFrame = game.getFrameCount();
+                return;
+            }
+        }
+    }
+
+    private void recallAbortedRaid() {
+        if (raidRecalled || raidLaunchFrame < 0) {
+            return;
+        }
+
+        EnemyStrategy enemyOpener = gameState.getEnemyOpener();
+
+        if (enemyOpener == null || enemyOpener.getStrategyName() != EnemyStrategyName.THREEHATCHBEFOREPOOL || enemyOpener.isBypassNatural()) {
+            return;
+        }
+
+        for (CombatUnits combatUnit : combatUnits) {
+            if (combatUnit.getUnitStatus() != UnitStatus.ATTACK) {
+                continue;
+            }
+
+            if (combatUnit.getUnitType() != UnitType.Terran_Marine && combatUnit.getUnitType() != UnitType.Terran_Firebat) {
+                continue;
+            }
+
+            combatUnit.setUnitStatus(UnitStatus.RALLY);
+        }
+
+        raidRecalled = true;
+    }
+
     private void skipRegroupDuringBypass(CombatUnits combatUnit) {
         if (combatUnit.getUnitStatus() != UnitStatus.REGROUP || !bypassActive()) {
             return;
@@ -1899,7 +2034,11 @@ public class UnitManager {
         return gameState.getKnownEnemyUnits().contains(priorityTarget);
     }
 
-    private void liftBuilding(CombatUnits building) {       
+    private void liftBuilding(CombatUnits building) {
+        if (building.getUnitType() == UnitType.Terran_Science_Facility && scienceFacilityResearchQueued()) {
+            return;
+        }
+
         if (gameState.getLiftableBuildings().contains(building.getUnitType())) {
             if (gameState.getEnemyOpener() != null && !gameState.getEnemyOpener().isStrategyDefended()
                     && gameState.getEnemyOpener().overrideBuildingLift()
@@ -1988,6 +2127,12 @@ public class UnitManager {
             return;
         }
 
+        if (building.getUnitType() == UnitType.Terran_Science_Facility && landTile != null && scienceFacilityResearchQueued()) {
+            building.setNotNeeded(false);
+            building.getUnit().land(landTile);
+            return;
+        }
+
         if (building.notNeeded()) {
             return;
         }
@@ -2010,6 +2155,26 @@ public class UnitManager {
                 building.getUnitType() == UnitType.Terran_Barracks && gameState.getUnitTypeCount().get(UnitType.Terran_Armory) == 0) {
             building.getUnit().land(landTile);
         }
+    }
+
+    private boolean scienceFacilityResearchQueued() {
+        for (PlannedItem pi : gameState.getProductionQueue()) {
+            UnitType researchBuilding = null;
+
+            if (pi.getUpgradeType() != null) {
+                researchBuilding = pi.getUpgradeType().whatUpgrades();
+            }
+            else if (pi.getTechUpgrade() != null) {
+                researchBuilding = pi.getTechUpgrade().whatResearches();
+            }
+
+            if (researchBuilding == UnitType.Terran_Science_Facility
+                    || researchBuilding == UnitType.Terran_Covert_Ops
+                    || researchBuilding == UnitType.Terran_Physics_Lab) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean handleWallPassThroughLift(CombatUnits building, TilePosition wallTile) {
@@ -2278,8 +2443,17 @@ public class UnitManager {
 
     public void onUnitComplete(Unit unit) {
         if (unit.getType() == UnitType.Terran_Bunker) {
+            if (bunker != null && bunker.exists() && gameState.getBuildTiles().isBunkerPair(bunker.getTilePosition(), unit.getTilePosition())) {
+                secondBunker = unit;
+                return;
+            }
+
             if (bunker != null) {
                 bunker.unloadAll();
+            }
+            if (secondBunker != null) {
+                secondBunker.unloadAll();
+                secondBunker = null;
             }
             bunker = unit;
             return;
@@ -2330,13 +2504,26 @@ public class UnitManager {
 
     public void onUnitDestroy(Unit unit) {
         if (unit.getType() == UnitType.Terran_Bunker) {
+            if (secondBunker != null && secondBunker.getID() == unit.getID()) {
+                secondBunker = null;
+                return;
+            }
+
+            if (bunker != null && bunker.getID() != unit.getID()) {
+                return;
+            }
+
             bunker = null;
 
             for (Unit u : game.self().getUnits()) {
-                if (u.getType() == UnitType.Terran_Bunker && u.isCompleted()) {
+                if (u.getType() == UnitType.Terran_Bunker && u.isCompleted() && u.getID() != unit.getID()) {
                     this.bunker = u;
                     break;
                 }
+            }
+
+            if (bunker != null && secondBunker != null && bunker.getID() == secondBunker.getID()) {
+                secondBunker = null;
             }
             return;
         }

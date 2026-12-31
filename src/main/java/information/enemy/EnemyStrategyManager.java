@@ -39,6 +39,8 @@ import information.enemy.enemytechbuildings.terran.PhysicsLab;
 import information.enemy.enemytechbuildings.terran.Starport;
 import information.enemy.enemytechbuildings.zerg.DefilerMound;
 import information.enemy.enemytechbuildings.zerg.GreaterSpire;
+import information.enemy.enemytechbuildings.zerg.HydraliskDen;
+import information.enemy.enemytechbuildings.zerg.Lair;
 import information.enemy.enemytechbuildings.zerg.QueensNest;
 import information.enemy.enemytechbuildings.zerg.Spire;
 import information.enemy.enemytechunits.Arbiter;
@@ -47,6 +49,7 @@ import information.enemy.enemytechunits.Carrier;
 import information.enemy.enemytechunits.DarkTemplar;
 import information.enemy.enemytechunits.EnemyTechUnits;
 import information.enemy.enemytechunits.Guardian;
+import information.enemy.enemytechunits.Hydralisk;
 import information.enemy.enemytechunits.Lurker;
 import information.enemy.enemytechunits.Mutalisk;
 import information.enemy.enemytechunits.Queen;
@@ -116,6 +119,7 @@ public class EnemyStrategyManager {
         enemyTechUnits.add(new Mutalisk());
         enemyTechUnits.add(new Guardian());
         enemyTechUnits.add(new Queen());
+        enemyTechUnits.add(new Hydralisk());
     }
 
     private void addEnemyTechBuildings() {
@@ -125,6 +129,8 @@ public class EnemyStrategyManager {
         enemyTechBuildings.add(new FleetBeacon());
         enemyTechBuildings.add(new DefilerMound());
         enemyTechBuildings.add(new QueensNest());
+        enemyTechBuildings.add(new Lair());
+        enemyTechBuildings.add(new HydraliskDen());
         enemyTechBuildings.add(new Spire());
         enemyTechBuildings.add(new GreaterSpire());
         enemyTechBuildings.add(new CovertOps());

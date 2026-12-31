@@ -6,6 +6,7 @@ import java.util.HashSet;
 
 import bwapi.Race;
 import bwapi.TechType;
+import bwapi.Unit;
 import bwapi.UnitType;
 import bwapi.UpgradeType;
 import information.enemy.EnemyUnits;
@@ -47,7 +48,7 @@ public class LingRushCounter extends BuildPivot {
         buildOrder.add(new PlannedItem(UnitType.Terran_Command_Center, 31, PlannedItemType.BUILDING, 1));
         buildOrder.add(new PlannedItem(UnitType.Terran_Supply_Depot, 38, PlannedItemType.BUILDING, 2));
         buildOrder.add(new PlannedItem(UnitType.Terran_Machine_Shop, 0, PlannedItemType.ADDON, 2));
-        buildOrder.add(new PlannedItem(UpgradeType.Terran_Infantry_Armor, 38, PlannedItemType.UPGRADE, UnitType.Terran_Engineering_Bay, 1, 4));
+        buildOrder.add(new PlannedItem(UpgradeType.Terran_Infantry_Armor, 39, PlannedItemType.UPGRADE, UnitType.Terran_Engineering_Bay, 1, 4));
         buildOrder.add(new PlannedItem(TechType.Tank_Siege_Mode, 40, PlannedItemType.UPGRADE, UnitType.Terran_Machine_Shop, 1));
         buildOrder.add(new PlannedItem(UnitType.Terran_Factory, 40, PlannedItemType.BUILDING, 1, true));
 
@@ -59,9 +60,10 @@ public class LingRushCounter extends BuildPivot {
         HashMap<UnitType, Integer> moveOutCondition = new HashMap<>();
 
         if (time.lessThanOrEqual(new Time(10, 0))) {
-            moveOutCondition.put(UnitType.Terran_Marine, 18);
+            moveOutCondition.put(UnitType.Terran_Marine, 15);
             moveOutCondition.put(UnitType.Terran_Medic, 3);
-        } else {
+        }
+        else {
             moveOutCondition.put(UnitType.Terran_Marine, 22);
             moveOutCondition.put(UnitType.Terran_Medic, 5);
         }
@@ -109,11 +111,25 @@ public class LingRushCounter extends BuildPivot {
     }
 
     @Override
+    public boolean buildsSecondBunker() {
+        return true;
+    }
+
+    @Override
     public HashMap<UnitType, Integer> getRequiredBuildings() {
         HashMap<UnitType, Integer> requiredBuildings = new HashMap<>();
         requiredBuildings.put(UnitType.Terran_Barracks, 2);
         requiredBuildings.put(UnitType.Terran_Academy, 1);
         requiredBuildings.put(UnitType.Terran_Supply_Depot, 3);
         return requiredBuildings;
+    }
+
+    @Override
+    public int getGasWorkerTarget(int totalGasGathered, HashSet<Unit> allBuildings, int bankedGas, int workerCount) {
+        if (bankedGas > 300 && workerCount < 20) {
+            return 0;
+        }
+
+        return super.getGasWorkerTarget(totalGasGathered, allBuildings, bankedGas, workerCount);
     }
 }

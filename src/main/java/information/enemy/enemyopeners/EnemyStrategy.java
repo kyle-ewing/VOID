@@ -88,6 +88,16 @@ public abstract class EnemyStrategy {
         return new HashSet<>();
     }
 
+    //Supply added to the requirement of queued items of each type when this opener is detected
+    public HashMap<UnitType, Integer> supplyDelays() {
+        return new HashMap<>();
+    }
+
+    //Buildings a later pivot must not cancel once this opener has been seen
+    public HashSet<UnitType> pivotRetainedBuildings() {
+        return new HashSet<>();
+    }
+
     public boolean mineralLineTurretsOnly() {
         return false;
     }

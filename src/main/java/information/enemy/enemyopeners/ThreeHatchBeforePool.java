@@ -12,12 +12,14 @@ import util.Time;
 public class ThreeHatchBeforePool extends EnemyStrategy {
     private MapInfo mapInfo;
     private int mainHatchSeenFrames = 0;
+    private boolean earlyExtractorSeen = false;
 
     public ThreeHatchBeforePool(MapInfo mapInfo) {
         super(EnemyStrategyName.THREEHATCHBEFOREPOOL);
         this.mapInfo = mapInfo;
         this.bypassNatural = true;
         this.bypassTime = new Time(4, 5);
+        openerSwitchWindow = new Time(2, 20);
 
         buildingResponse();
     }
@@ -70,6 +72,25 @@ public void upgradeResponse() {
 
 public HashMap<UnitType, Integer> getMoveOutCondition(BuildType buildType, Time time, HashSet<EnemyUnits> enemyUnits) {
     HashMap<UnitType, Integer> moveOutCondition = new HashMap<>();
+
+    if (time.lessThanOrEqual(bypassTime) && enemyUnits.stream().anyMatch(eu -> eu.getEnemyType() == UnitType.Zerg_Extractor)) {
+        earlyExtractorSeen = true;
+    }
+
+    if (earlyExtractorSeen && bypassNatural && time.lessThanOrEqual(new Time(5, 0))) {
+        boolean lingSeen = enemyUnits.stream().anyMatch(eu -> eu.getEnemyType() == UnitType.Zerg_Zergling);
+        boolean poolUpgrading = enemyUnits.stream()
+                .filter(eu -> eu.getEnemyType() == UnitType.Zerg_Spawning_Pool)
+                .anyMatch(eu -> eu.getEnemyUnit() != null && eu.getEnemyUnit().isVisible() && eu.getEnemyUnit().isUpgrading());
+
+        if (lingSeen || poolUpgrading) {
+            bypassNatural = false;
+        }
+    }
+
+    if (!bypassNatural) {
+        return moveOutCondition;
+    }
 
     if (time.lessThanOrEqual(new Time(4, 5))) {
         moveOutCondition.put(UnitType.Terran_Marine, 3);

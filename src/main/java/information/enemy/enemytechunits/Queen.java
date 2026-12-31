@@ -7,7 +7,7 @@ import java.util.HashSet;
 
 public class Queen extends EnemyTechUnits {
     public Queen() {
-        super("Queen", UnitType.Terran_Wraith, true);
+        super("Queen", UnitType.Terran_Wraith, false);
 
 
     }

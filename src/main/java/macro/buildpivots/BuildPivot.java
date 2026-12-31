@@ -60,6 +60,18 @@ public abstract class BuildPivot {
         return 3;
     }
 
+    public int getGasWorkerTarget(int totalGasGathered, HashSet<Unit> allBuildings, int bankedGas, int workerCount) {
+        return getGasWorkerTarget(totalGasGathered, allBuildings);
+    }
+
+    public boolean ignoresGuardedBases(Time time) {
+        return false;
+    }
+
+    public boolean buildsSecondBunker() {
+        return false;
+    }
+
     public boolean isRushActive() {
         return rushActive;
     }

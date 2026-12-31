@@ -16,6 +16,7 @@ public class NinePoolSpeedling extends EnemyStrategy {
     private MapInfo mapInfo;
     private NinePool ninePool;
     private boolean triggered = false;
+    private boolean droneVeto = false;
 
     public NinePoolSpeedling(Game game, MapInfo mapInfo, NinePool ninePool) {
         super(EnemyStrategyName.NINEPOOLSPEEDLING);
@@ -37,15 +38,25 @@ public class NinePoolSpeedling extends EnemyStrategy {
             return true;
         }
 
-        if (time.lessThanOrEqual(new Time(5,5)) && game.enemy().getUpgradeLevel(UpgradeType.Metabolic_Boost) > 0) {
-            triggered = true;
-            ninePool.setHandedOff(true);
-            return true;
+        long knownDrones = enemyUnits.stream().filter(eu -> eu.getEnemyType() == UnitType.Zerg_Drone).count();
+
+        if (knownDrones >= 13 && time.lessThanOrEqual(new Time(4,0))) {
+            droneVeto = true;
         }
 
         long knownLings = enemyUnits.stream().filter(eu -> eu.getEnemyType() == UnitType.Zerg_Zergling).count();
 
         if (knownLings >= 8 && time.greaterThan(new Time(3,20)) && time.lessThanOrEqual(new Time(4,0))) {
+            triggered = true;
+            ninePool.setHandedOff(true);
+            return true;
+        }
+
+        if (droneVeto) {
+            return false;
+        }
+
+        if (time.lessThanOrEqual(new Time(5,5)) && game.enemy().getUpgradeLevel(UpgradeType.Metabolic_Boost) > 0) {
             triggered = true;
             ninePool.setHandedOff(true);
             return true;
