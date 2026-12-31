@@ -1,5 +1,6 @@
 package information.enemy;
 
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 
@@ -24,6 +25,7 @@ public class EnemyInformation {
     private HashSet<EnemyUnits> enemyUnits;
     private HashSet<EnemyUnits> validThreats;
     private HashSet<EnemyUnits> enemiesInBase = new HashSet<>();
+    private HashSet<Integer> completedSunkenIDs = new HashSet<>();
     private HashSet<EnemyTechUnits> enemyTechUnits;
     private HashSet<EnemyTechBuilding> enemyTechBuildings;
     private HashSet<UnitType> techunitResponse;
@@ -356,6 +358,71 @@ public class EnemyInformation {
         return false;
     }
 
+    private void updateGuardedBases() {
+        if (gameState.getEnemyRace() != Race.Zerg || gameState.getCurrentBuildType() != BuildType.BIO) {
+            gameState.setEnemyBasesGuarded(false);
+            return;
+        }
+
+        BuildPivot selectedPivot = gameState.getSelectedPivot();
+        if (selectedPivot != null && selectedPivot.ignoresGuardedBases(new Time(game.getFrameCount()))) {
+            gameState.setEnemyBasesGuarded(false);
+            return;
+        }
+
+        HashMap<UnitType, Integer> unitTypeCount = gameState.getUnitTypeCount();
+        int tankCount = unitTypeCount.getOrDefault(UnitType.Terran_Siege_Tank_Tank_Mode, 0)
+                + unitTypeCount.getOrDefault(UnitType.Terran_Siege_Tank_Siege_Mode, 0);
+
+        if (tankCount > 0) {
+            gameState.setEnemyBasesGuarded(false);
+            return;
+        }
+
+        int bioSupply = unitTypeCount.getOrDefault(UnitType.Terran_Marine, 0)
+                + unitTypeCount.getOrDefault(UnitType.Terran_Firebat, 0)
+                + unitTypeCount.getOrDefault(UnitType.Terran_Medic, 0);
+        int allowedSunkens = bioSupply / 10;
+        Base enemyMain = mapInfo.getEnemyMain();
+        Base enemyNatural = mapInfo.getEnemyNatural();
+        int mainSunkens = 0;
+        int naturalSunkens = 0;
+
+        for (EnemyUnits sunken : enemyUnits) {
+            if (sunken.getEnemyType() != UnitType.Zerg_Sunken_Colony || sunken.getEnemyPosition() == null) {
+                continue;
+            }
+
+            if (sunken.getEnemyUnit() != null && sunken.getEnemyUnit().isVisible() && sunken.getEnemyUnit().isCompleted()) {
+                completedSunkenIDs.add(sunken.getEnemyID());
+            }
+
+            if (!completedSunkenIDs.contains(sunken.getEnemyID())) {
+                continue;
+            }
+
+            double mainDistance = Double.MAX_VALUE;
+            double naturalDistance = Double.MAX_VALUE;
+
+            if (enemyMain != null) {
+                mainDistance = sunken.getEnemyPosition().getDistance(enemyMain.getCenter());
+            }
+
+            if (enemyNatural != null) {
+                naturalDistance = sunken.getEnemyPosition().getDistance(enemyNatural.getCenter());
+            }
+
+            if (mainDistance < 500 && mainDistance <= naturalDistance) {
+                mainSunkens++;
+            }
+            else if (naturalDistance < 500) {
+                naturalSunkens++;
+            }
+        }
+
+        gameState.setEnemyBasesGuarded(mainSunkens > allowedSunkens || naturalSunkens > allowedSunkens);
+    }
+
     public int getEnemySupplyInRange(Unit bunker) {
         int supply = 0;
         for (EnemyUnits enemyUnit : enemyUnits) {
@@ -407,6 +474,7 @@ public class EnemyInformation {
         checkTechBuildings();
         enemyUpgrades.onFrame();
         gameState.setBeingSieged(beingSieged());
+        updateGuardedBases();
 
         enemyArmySupply = 0;
         for (EnemyUnits enemyUnit : enemyUnits) {

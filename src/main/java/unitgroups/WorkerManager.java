@@ -451,7 +451,7 @@ public class WorkerManager {
     private int getGasWorkerTarget() {
         BuildPivot selectedPivot = gameState.getSelectedPivot();
         if (selectedPivot != null) {
-            return selectedPivot.getGasWorkerTarget(player.gatheredGas(), gameState.getAllBuildings());
+            return selectedPivot.getGasWorkerTarget(player.gatheredGas(), gameState.getAllBuildings(), player.gas(), workers.size());
         }
 
         return gameState.getStartingOpener().getGasWorkerTarget(player.gatheredGas(), gameState.getAllBuildings());

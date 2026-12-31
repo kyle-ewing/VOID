@@ -33,12 +33,13 @@ public class NinePool extends EnemyStrategy {
         }
 
         long knownLings = enemyUnits.stream().filter(eu -> eu.getEnemyType() == UnitType.Zerg_Zergling).count();
+        long knownHatcheries = enemyUnits.stream().filter(eu -> eu.getEnemyType() == UnitType.Zerg_Hatchery).count();
 
-        if (knownLings >= 8 && time.greaterThan(new Time(2,40)) && time.lessThanOrEqual(new Time(3,20))) {
+        if (knownHatcheries < 3 && knownLings >= 8 && time.greaterThan(new Time(2,40)) && time.lessThanOrEqual(new Time(3,20))) {
             hasMatched = true;
             return true;
         }
-        else if (knownLings >= 6 && time.greaterThan(new Time(2,30)) && time.lessThanOrEqual(new Time(3,10))) {
+        else if (knownHatcheries < 3 && knownLings >= 6 && time.greaterThan(new Time(2,30)) && time.lessThanOrEqual(new Time(3,10))) {
             hasMatched = true;
             return true;
         }

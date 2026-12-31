@@ -49,6 +49,8 @@ public class BuildTiles {
     private TilePosition proxyBunkerTile;
     private TilePosition mainChokeTurret;
     private TilePosition naturalChokeTurret;
+    private TilePosition mainChokeSecondBunker;
+    private TilePosition naturalChokeSecondBunker;
     private TilePosition mainBaseCCTile;
     private Base startingBase;
     private boolean naturalTilesGenerated = false;
@@ -108,6 +110,7 @@ public class BuildTiles {
             mapInfo.setNaturalChokeEdgeFromBunker(naturalChokeBunker, reservedFootprints);
         }
         generateTurretTiles();
+        generateSecondBunkerTiles();
     }
 
     private void regenerateBuildTiles() {
@@ -1765,6 +1768,128 @@ public class BuildTiles {
         return null;
     }
 
+    private void generateSecondBunkerTiles() {
+        HashSet<TilePosition> mainRequiredTiles = frontBaseTiles;
+        TilePosition mainAnchor = startingBase.getLocation();
+        if (!mapInfo.getMinBaseTiles().isEmpty() && mapInfo.getMinOnlyBase() != null) {
+            mainRequiredTiles = mapInfo.getMinBaseTiles();
+            mainAnchor = mapInfo.getMinOnlyBase().getLocation();
+        }
+
+        mainChokeSecondBunker = generateSecondBunkerTile(mainChokeBunker, mainAnchor, mainRequiredTiles);
+
+        if (mapInfo.getNaturalBase() != null) {
+            naturalChokeSecondBunker = generateSecondBunkerTile(naturalChokeBunker, mapInfo.getNaturalBase().getLocation(), mapInfo.getNaturalTiles());
+        }
+    }
+
+    private TilePosition generateSecondBunkerTile(TilePosition bunkerTile, TilePosition anchorTile, HashSet<TilePosition> requiredTiles) {
+        if (bunkerTile == null || anchorTile == null || requiredTiles == null) {
+            return null;
+        }
+
+        int bx = bunkerTile.getX();
+        int by = bunkerTile.getY();
+
+        List<TilePosition> adjacentPositions = new ArrayList<>();
+
+        for (int y = by - BUNKER_HEIGHT + 1; y <= by + BUNKER_HEIGHT - 1; y++) {
+            adjacentPositions.add(new TilePosition(bx - BUNKER_WIDTH, y));
+            adjacentPositions.add(new TilePosition(bx + BUNKER_WIDTH, y));
+        }
+
+        for (int x = bx - BUNKER_WIDTH + 1; x <= bx + BUNKER_WIDTH - 1; x++) {
+            adjacentPositions.add(new TilePosition(x, by - BUNKER_HEIGHT));
+            adjacentPositions.add(new TilePosition(x, by + BUNKER_HEIGHT));
+        }
+
+        adjacentPositions.sort(Comparator.comparingDouble(pos -> pos.toPosition().getDistance(anchorTile.toPosition())));
+
+        TilePosition[] reservedWall = {naturalBunkerEbayPosition, naturalBunkerBarracksPosition, naturalBunkerDepotPosition};
+        UnitType[] reservedWallTypes = {UnitType.Terran_Engineering_Bay, UnitType.Terran_Barracks, UnitType.Terran_Supply_Depot};
+
+        for (TilePosition candidate : adjacentPositions) {
+            boolean insideBase = true;
+            for (int x = 0; x < BUNKER_WIDTH && insideBase; x++) {
+                for (int y = 0; y < BUNKER_HEIGHT && insideBase; y++) {
+                    if (!requiredTiles.contains(new TilePosition(candidate.getX() + x, candidate.getY() + y))) {
+                        insideBase = false;
+                    }
+                }
+            }
+
+            if (!insideBase) {
+                continue;
+            }
+
+            if (!tilePositionValidator.isBuildable(candidate, UnitType.Terran_Bunker)
+                    || intersectsExclusionZones(candidate)
+                    || intersectsExistingBuildTiles(candidate, UnitType.Terran_Bunker, 0)) {
+                continue;
+            }
+
+            int endX = candidate.getX() + BUNKER_WIDTH;
+            int endY = candidate.getY() + BUNKER_HEIGHT;
+            boolean blocked = false;
+
+            if (naturalChokeBunker != null && footprintOverlaps(candidate.getX(), candidate.getY(), endX, endY, naturalChokeBunker, UnitType.Terran_Bunker, 0)) {
+                blocked = true;
+            }
+
+            if (naturalChokeTurret != null && footprintOverlaps(candidate.getX(), candidate.getY(), endX, endY, naturalChokeTurret, UnitType.Terran_Missile_Turret, 0)) {
+                blocked = true;
+            }
+
+            for (int i = 0; i < reservedWall.length; i++) {
+                if (reservedWall[i] != null && footprintOverlaps(candidate.getX(), candidate.getY(), endX, endY, reservedWall[i], reservedWallTypes[i], 0)) {
+                    blocked = true;
+                }
+            }
+
+            if (!blocked) {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
+    public boolean isSecondBunkerTile(TilePosition tile) {
+        if (tile == null) {
+            return false;
+        }
+
+        return tile.equals(mainChokeSecondBunker) || tile.equals(naturalChokeSecondBunker);
+    }
+
+    public TilePosition getSecondBunkerTile(TilePosition bunkerTile) {
+        if (bunkerTile == null) {
+            return null;
+        }
+
+        if (bunkerTile.equals(naturalChokeBunker)) {
+            return naturalChokeSecondBunker;
+        }
+
+        if (bunkerTile.equals(mainChokeBunker)) {
+            return mainChokeSecondBunker;
+        }
+
+        return null;
+    }
+
+    public boolean isBunkerPair(TilePosition firstTile, TilePosition secondTile) {
+        if (firstTile == null || secondTile == null) {
+            return false;
+        }
+
+        if (secondTile.equals(getSecondBunkerTile(firstTile))) {
+            return true;
+        }
+
+        return firstTile.equals(getSecondBunkerTile(secondTile));
+    }
+
     private void generateMainBaseCCTile() {
         HashSet<TilePosition> baseTiles = mapInfo.getBaseTiles();
         TilePosition naturalLocation = mapInfo.getNaturalBase().getLocation();
@@ -2050,6 +2175,14 @@ public class BuildTiles {
         }
 
         if (mainChokeTurret != null && footprintOverlaps(newX, newY, endX, endY, mainChokeTurret, UnitType.Terran_Missile_Turret, 0)) {
+            return true;
+        }
+
+        if (mainChokeSecondBunker != null && footprintOverlaps(newX, newY, endX, endY, mainChokeSecondBunker, UnitType.Terran_Bunker, 0)) {
+            return true;
+        }
+
+        if (naturalChokeSecondBunker != null && footprintOverlaps(newX, newY, endX, endY, naturalChokeSecondBunker, UnitType.Terran_Bunker, 0)) {
             return true;
         }
 

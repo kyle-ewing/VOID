@@ -6,6 +6,7 @@ import java.util.HashSet;
 import bwapi.Game;
 import bwapi.Player;
 import bwapi.Position;
+import bwapi.Race;
 import bwapi.TechType;
 import bwapi.TilePosition;
 import bwapi.Unit;
@@ -50,6 +51,8 @@ public class Scouting {
     private Workers locationCheckWorker = null;
     private Position locationCheckTarget = null;
     private boolean naturalCheckSent = false;
+    private int pivotFrame = 0;
+    private boolean pivotScanned = false;
 
     private EnemyUnits headingUnit = null;
     private Position headingStart = null;
@@ -253,6 +256,14 @@ public class Scouting {
 
         if (enemyMainPerimeter.isEmpty()) {
             Position origin = enemyMain.getArea().getTop();
+            boolean creepCapped = false;
+
+            if (gameState.getEnemyRace() == Race.Zerg
+                    && gameState.getStartingEnemyBase() != null
+                    && gameState.getStartingEnemyBase().getEnemyPosition() != null) {
+                origin = gameState.getStartingEnemyBase().getEnemyPosition();
+                creepCapped = true;
+            }
 
             for (int i = 0; i < 16; i++) {
                 double angle = (Math.PI * 2 * i) / 16;
@@ -264,7 +275,22 @@ public class Scouting {
                     steps++;
                 }
 
-                for (int inset = steps - 4; inset >= 0; inset--) {
+                int insetStart = steps - 4;
+
+                if (creepCapped) {
+                    int creepSteps = 0;
+                    while (creepSteps < insetStart) {
+                        long offsetX = (long) (stepX * (creepSteps + 1));
+                        long offsetY = (long) (stepY * (creepSteps + 1));
+                        if (offsetX * offsetX * 264L * 264L + offsetY * offsetY * 384L * 384L > 384L * 384L * 264L * 264L) {
+                            break;
+                        }
+                        creepSteps++;
+                    }
+                    insetStart = creepSteps;
+                }
+
+                for (int inset = insetStart; inset >= 0; inset--) {
                     TilePosition candidateTile = new Position((int) (origin.getX() + stepX * inset), (int) (origin.getY() + stepY * inset)).toTilePosition();
 
                     if (!enemyMainTiles.contains(candidateTile) || !mapInfo.getPathFinding().getTilePositionValidator().isWalkable(candidateTile)) {
@@ -565,7 +591,7 @@ public class Scouting {
         }
     }
 
-    private void scanBase(Position basePosition) {
+    private boolean scanBase(Position basePosition) {
         CombatUnits scanner = gameState.getCombatUnits().stream()
                 .filter(cu -> cu.getUnitType() == UnitType.Terran_Comsat_Station
                         && cu.getUnit().isCompleted()
@@ -574,11 +600,11 @@ public class Scouting {
                 .orElse(null);
 
         if (scanner == null) {
-            return;
+            return false;
         }
 
         if (!scanner.getUnit().useTech(TechType.Scanner_Sweep, basePosition)) {
-            return;
+            return false;
         }
 
         if (mapInfo.getEnemyMain() != null && mapInfo.getEnemyMain().getCenter().getDistance(basePosition) < 100) {
@@ -587,6 +613,28 @@ public class Scouting {
         else if (mapInfo.getEnemyNatural() != null && mapInfo.getEnemyNatural().getCenter().getDistance(basePosition) < 100) {
             naturalScanned = true;
         }
+
+        return true;
+    }
+
+    private void pivotMainScan() {
+        if (pivotScanned || !gameState.hasPivoted()) {
+            return;
+        }
+
+        if (pivotFrame == 0) {
+            pivotFrame = game.getFrameCount();
+        }
+
+        if (game.getFrameCount() - pivotFrame < new Time(2, 30).getFrames()) {
+            return;
+        }
+
+        if (gameState.getStartingEnemyBase() == null || gameState.getStartingEnemyBase().getEnemyPosition() == null) {
+            return;
+        }
+
+        pivotScanned = scanBase(gameState.getStartingEnemyBase().getEnemyPosition());
     }
 
     private boolean inferencePending() {
@@ -918,6 +966,7 @@ public class Scouting {
         enemyOpenerRescout();
         forgeInMainNaturalCheck();
         locationCheck();
+        pivotMainScan();
 
         if (gameState.getStartingEnemyBase() != null) {
             locateEnemyBase();

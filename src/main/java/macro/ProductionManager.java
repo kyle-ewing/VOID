@@ -29,6 +29,7 @@ import information.enemy.enemytechbuildings.EnemyTechBuilding;
 import information.enemy.enemytechunits.EnemyTechUnits;
 import information.enemy.enemytechunits.SiegeTank;
 import macro.buildorders.BuildType;
+import macro.buildpivots.BuildPivot;
 import map.BuildTiles;
 import map.TilePositionValidator;
 import map.bwemwrappers.Base;
@@ -56,6 +57,7 @@ public class ProductionManager {
     private HashMap<Position, Integer> destroyedBuildingFrames = new HashMap<>();
     private HashSet<Position> excludedBuildZones = new HashSet<>();
     private HashMap<PlannedItem, Integer> deferredPriorities = new HashMap<>();
+    private HashSet<EnemyStrategyName> supplyDelayedOpeners = new HashSet<>();
     private PriorityQueue<PlannedItem> productionQueue;
     private UnitProduction unitProduction;
     private ExpansionCriteria expansionCriteria;
@@ -125,7 +127,8 @@ public class ProductionManager {
                 }
             }
 
-            if (pi.getUnitType() == UnitType.Terran_Bunker && pi.getPlannedItemStatus() == PlannedItemStatus.NOT_STARTED && pi.getBuildPosition() != null) {
+            if (pi.getUnitType() == UnitType.Terran_Bunker && pi.getPlannedItemStatus() == PlannedItemStatus.NOT_STARTED && pi.getBuildPosition() != null
+                    && !buildTiles.isSecondBunkerTile(pi.getBuildPosition())) {
                 TilePosition correctBunkerPosition = setBunkerPosition();
                 if (correctBunkerPosition != null && !correctBunkerPosition.equals(pi.getBuildPosition())) {
                     if (pi.getAssignedBuilder() != null) {
@@ -361,7 +364,8 @@ public class ProductionManager {
                     }
 
                     if (pi.getUnitType() == UnitType.Terran_Bunker && worker.getWorkerStatus() == WorkerStatus.MOVING_TO_BUILD
-                            && !buildingInProduction(pi.getBuildPosition(), pi.getUnitType())) {
+                            && !buildingInProduction(pi.getBuildPosition(), pi.getUnitType())
+                            && !buildTiles.isSecondBunkerTile(pi.getBuildPosition())) {
                         TilePosition correctBunkerPosition = setBunkerPosition();
                         if (correctBunkerPosition != null && !correctBunkerPosition.equals(pi.getBuildPosition())) {
                             pi.setBuildPosition(correctBunkerPosition);
@@ -726,7 +730,8 @@ public class ProductionManager {
 
     private void scvProduction() {
         int ownedBases = mapInfo.getOwnedBases().size();
-        int workerCap = Math.min(24 * ownedBases, 72);
+        int completedCCs = unitTypeCount.getOrDefault(UnitType.Terran_Command_Center, 0);
+        int workerCap = Math.min(24 * Math.max(ownedBases, completedCCs), 72);
 
         //temp fix
         if (gameState.getEnemyOpener() != null) {
@@ -745,7 +750,7 @@ public class ProductionManager {
             }
             else if (gameState.getEnemyOpener().getStrategyName() == EnemyStrategyName.NINEPOOLSPEEDLING
                     && new Time(game.getFrameCount()).greaterThan(new Time(4, 10)) 
-                    && new Time(game.getFrameCount()).lessThanOrEqual(new Time(6, 0))) {
+                    && new Time(game.getFrameCount()).lessThanOrEqual(new Time(5, 0))) {
                 workerCap = 16;
             }
         }
@@ -1297,6 +1302,10 @@ public class ProductionManager {
                 continue;
             }
 
+            if (buildTiles.isSecondBunkerTile(pi.getBuildPosition())) {
+                continue;
+            }
+
             relocateBuilding(pi, setBunkerPosition());
         }
 
@@ -1353,6 +1362,28 @@ public class ProductionManager {
                     .max(Comparator.comparingInt(PlannedItem::getSupply));
 
             toRemove.ifPresent(productionQueue::remove);
+        }
+
+        if (supplyDelayedOpeners.add(gameState.getEnemyOpener().getStrategyName())) {
+            HashMap<UnitType, Integer> supplyDelays = gameState.getEnemyOpener().supplyDelays();
+
+            for (UnitType delayedType : supplyDelays.keySet()) {
+                int supplyDelay = supplyDelays.get(delayedType);
+
+                for (PlannedItem pi : new ArrayList<>(productionQueue)) {
+                    if (pi.getUnitType() != delayedType || pi.getPlannedItemStatus() != PlannedItemStatus.NOT_STARTED) {
+                        continue;
+                    }
+
+                    if (pi.getSupply() == null || pi.getSupply() == 0) {
+                        continue;
+                    }
+
+                    productionQueue.remove(pi);
+                    pi.setSupply(pi.getSupply() + supplyDelay);
+                    productionQueue.add(pi);
+                }
+            }
         }
 
         HashSet<PlannedItem> preResponseItems = new HashSet<>(productionQueue);
@@ -1671,9 +1702,12 @@ public class ProductionManager {
                         && ((pi.getPriority() <= 1 && pi.getSupply() == 0) || pi.getPlannedItemStatus() != PlannedItemStatus.NOT_STARTED)));
 
                 for (UnitType buildingResponse : techBuilding.getFriendlyBuildingResponse()) {
-                    productionQueue.removeIf(pi -> pi.getUnitType() == buildingResponse
-                            && pi.getPlannedItemStatus() == PlannedItemStatus.NOT_STARTED
-                            && (pi.getPriority() > 1 || pi.getSupply() > 0));
+                    productionQueue.stream()
+                            .filter(pi -> pi.getUnitType() == buildingResponse
+                                    && pi.getPlannedItemStatus() == PlannedItemStatus.NOT_STARTED
+                                    && (pi.getPriority() > 1 || pi.getSupply() > 0))
+                            .min(Comparator.comparingInt(PlannedItem::getSupply))
+                            .ifPresent(productionQueue::remove);
 
                     if (buildingResponse.isAddon()) {
                         addToQueue(buildingResponse, PlannedItemType.ADDON, 1);
@@ -1942,6 +1976,46 @@ public class ProductionManager {
         return false;
     }
 
+    private void queueSecondBunker() {
+        BuildPivot selectedPivot = gameState.getSelectedPivot();
+        if (selectedPivot == null || !selectedPivot.buildsSecondBunker()) {
+            return;
+        }
+
+        int bioCount = unitTypeCount.getOrDefault(UnitType.Terran_Marine, 0) + unitTypeCount.getOrDefault(UnitType.Terran_Firebat, 0);
+        if (bioCount < 3) {
+            return;
+        }
+
+        TilePosition secondBunkerTile = null;
+        for (Unit building : allBuildings) {
+            if (building.getType() != UnitType.Terran_Bunker || !building.isCompleted()) {
+                continue;
+            }
+
+            TilePosition candidate = buildTiles.getSecondBunkerTile(building.getTilePosition());
+            if (candidate == null) {
+                continue;
+            }
+
+            if (secondBunkerTile == null || building.getTilePosition().equals(buildTiles.getNaturalChokeBunker())) {
+                secondBunkerTile = candidate;
+            }
+        }
+
+        if (secondBunkerTile == null || hasPositionInQueue(secondBunkerTile)) {
+            return;
+        }
+
+        for (Unit building : allBuildings) {
+            if (building.getType() == UnitType.Terran_Bunker && secondBunkerTile.equals(building.getTilePosition())) {
+                return;
+            }
+        }
+
+        addToQueue(UnitType.Terran_Bunker, PlannedItemType.BUILDING, secondBunkerTile, 3);
+    }
+
     private boolean canBeResearched(UnitType unitType) {
         if (unitType == null) {
             return false;
@@ -1984,6 +2058,7 @@ public class ProductionManager {
         production();
         addSupplyDepot();
         addExpansion();
+        queueSecondBunker();
 
         if (gameState.getEnemyOpener() != null && gameState.getEnemyOpener() != appliedOpener) {
             openerResponse();
@@ -2068,6 +2143,14 @@ public class ProductionManager {
                     && !mapInfo.getBaseTiles().contains(unit.getTilePosition())
                     && !mapInfo.getNaturalTiles().contains(unit.getTilePosition())) {
                 proxyBunkerAbandoned = true;
+            }
+
+            if (unit.getType() == UnitType.Terran_Bunker && unit.isCompleted()) {
+                for (Unit building : allBuildings) {
+                    if (building.getType() == UnitType.Terran_Bunker && buildTiles.isBunkerPair(unit.getTilePosition(), building.getTilePosition())) {
+                        return;
+                    }
+                }
             }
 
             if (unit.getType() == UnitType.Terran_Bunker && gameState.getCurrentBuildType() != BuildType.BIO) {

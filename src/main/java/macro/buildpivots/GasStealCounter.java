@@ -83,6 +83,11 @@ public class GasStealCounter extends BuildPivot {
 
 
     @Override
+    public boolean ignoresGuardedBases(Time time) {
+        return time.lessThanOrEqual(new Time(5, 0));
+    }
+
+    @Override
     public ArrayList<UnitType> proxyBuildings() {
         return new ArrayList<>();
     }
